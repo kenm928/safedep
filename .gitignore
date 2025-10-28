@@ -1,0 +1,13 @@
+# Code coverage profiles and other test artifacts
+cov
+
+# Editor/IDE
+.idea/
+.vscode/
+
+# Emacs backup files - don't ignore autosave files.
+*~
+
+# Test files
+test_*
+example_secret_box
