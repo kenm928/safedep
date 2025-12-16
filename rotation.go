@@ -168,7 +168,7 @@ func (b *Box) reencryptFile(path string) {
 		return
 	}
 
-	data, err := b.decryptData(encryptedData)
+	data, err := b.Decrypt(encryptedData)
 	if err != nil {
 		// Failed to decrypt, so this data is uselesb.  Delete this file.
 		b.dbg("failed to decrypt %s: %s", path, err.Error())
@@ -177,7 +177,7 @@ func (b *Box) reencryptFile(path string) {
 	}
 
 	// Encrypt with new key
-	newEncryptedData, err := b.encryptData(data)
+	newEncryptedData, err := b.Encrypt(data)
 	if err != nil {
 		// failed to encrypt with new key, just return leaving file
 		// encrypted by old key

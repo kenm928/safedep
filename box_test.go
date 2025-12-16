@@ -17,7 +17,7 @@ func TestCreateBox(t *testing.T) {
 		dir := filepath.Join(testBoxDir, "new_box_test")
 		defer os.RemoveAll(dir) //nolint: errcheck
 
-		assert.NoError(os.RemoveAll(dir))	// Ensure dir does not exist.
+		assert.NoError(os.RemoveAll(dir)) // Ensure dir does not exist.
 		box, err := CreateBox(dir, testPasscode)
 		assert.NoError(err)
 		assert.NotNil(box)
@@ -31,8 +31,8 @@ func TestCreateBox(t *testing.T) {
 		dir := filepath.Join(testBoxDir, "new_box_test")
 		defer os.RemoveAll(dir) //nolint: errcheck
 
-		assert.NoError(os.RemoveAll(dir))	// Ensure dir does not exist.
-		assert.NoError(os.MkdirAll(dir, 0700))	// Create empty directory.
+		assert.NoError(os.RemoveAll(dir))      // Ensure dir does not exist.
+		assert.NoError(os.MkdirAll(dir, 0700)) // Create empty directory.
 		box, err := CreateBox(dir, testPasscode)
 		assert.NoError(err)
 		assert.NotNil(box)
@@ -46,8 +46,8 @@ func TestCreateBox(t *testing.T) {
 		dir := filepath.Join(testBoxDir, "new_box_test")
 		defer os.RemoveAll(dir) //nolint: errcheck
 
-		assert.NoError(os.RemoveAll(dir))	// Ensure dir does not exist.
-		assert.NoError(os.MkdirAll(dir, 0700))	// Create empty directory.
+		assert.NoError(os.RemoveAll(dir))      // Ensure dir does not exist.
+		assert.NoError(os.MkdirAll(dir, 0700)) // Create empty directory.
 		filePath := filepath.Join(dir, ".notempty")
 		assert.NoError(os.WriteFile(filePath, []byte("hello"), 0600))
 
@@ -289,6 +289,226 @@ func TestBox_checkForOldKeys(t *testing.T) {
 		// The recovery process runs in a goroutine, so we can't directly assert its immediate effect.
 		// We can, however, check that checkForOldKeys itself returned no error.
 		box.Close()
+	})
+}
+
+func TestBox_checkAndRestoreOldKeysDir(t *testing.T) {
+	assert := assert.New(t)
+
+	// Test case 1: Old directory doesn't exist - should return error
+	t.Run("Old directory does not exist", func(t *testing.T) {
+		dir := filepath.Join(testBoxDir, "check_restore_no_old")
+		defer os.RemoveAll(dir) //nolint: errcheck
+
+		box, err := CreateBox(dir, testPasscode)
+		assert.NoError(err)
+		assert.NotNil(box)
+		defer box.Close()
+
+		// No old directory exists
+		err = box.checkAndRestoreOldKeysDir()
+		assert.Error(err)
+		assert.Contains(err.Error(), "does not contain a safedep Box")
+	})
+
+	// Test case 2: Old directory exists, keyDir doesn't exist - should restore
+	t.Run("Restore old directory when keyDir missing", func(t *testing.T) {
+		dir := filepath.Join(testBoxDir, "check_restore_restore")
+		defer os.RemoveAll(dir) //nolint: errcheck
+
+		// Create a box
+		box, err := CreateBox(dir, testPasscode)
+		assert.NoError(err)
+		assert.NotNil(box)
+		keyDir := box.keyDir
+		box.Close()
+
+		// Simulate interrupted NewPass: move keyDir to oldDir
+		oldDir := filepath.Join(dir, oldPwDirName)
+		err = os.Rename(keyDir, oldDir)
+		assert.NoError(err)
+
+		// Verify keyDir doesn't exist
+		_, err = os.Stat(keyDir)
+		assert.True(os.IsNotExist(err))
+
+		// Re-open box (which will call checkAndRestoreOldKeysDir)
+		box2, err := OpenBox(dir, testPasscode)
+		assert.NoError(err)
+		assert.NotNil(box2)
+		defer box2.Close()
+
+		// Verify keyDir was restored
+		_, err = os.Stat(box2.keyDir)
+		assert.NoError(err, "keyDir should be restored")
+
+		// Verify oldDir no longer exists
+		_, err = os.Stat(oldDir)
+		assert.True(os.IsNotExist(err), "oldDir should be moved to keyDir")
+	})
+
+	// Test case 3: Old directory exists, keyDir already exists - should do nothing
+	t.Run("Old directory exists but keyDir already restored", func(t *testing.T) {
+		dir := filepath.Join(testBoxDir, "check_restore_already_restored")
+		defer os.RemoveAll(dir) //nolint: errcheck
+
+		// Create a box
+		box, err := CreateBox(dir, testPasscode)
+		assert.NoError(err)
+		assert.NotNil(box)
+		keyDirPath := box.keyDir
+		box.Close()
+
+		// Create oldDir alongside existing keyDir (simulating race condition)
+		oldDir := filepath.Join(dir, oldPwDirName)
+		err = os.MkdirAll(oldDir, 0700)
+		assert.NoError(err)
+
+		// Create a dummy file in oldDir to make it look like a valid old keys dir
+		dummyFile := filepath.Join(oldDir, "dummy")
+		err = os.WriteFile(dummyFile, []byte("dummy"), 0600)
+		assert.NoError(err)
+
+		// Verify keyDir exists
+		_, err = os.Stat(keyDirPath)
+		assert.NoError(err)
+
+		// Create a new box instance to call checkAndRestoreOldKeysDir
+		box2 := &Box{
+			dir:      dir,
+			keyDir:   keyDirPath,
+			dirPerm:  0700,
+			filePerm: 0600,
+		}
+
+		// Call checkAndRestoreOldKeysDir - should do nothing since keyDir exists
+		err = box2.checkAndRestoreOldKeysDir()
+		assert.NoError(err)
+
+		// Verify keyDir still exists
+		_, err = os.Stat(keyDirPath)
+		assert.NoError(err)
+
+		// OldDir may or may not still exist (function doesn't clean it up in this case)
+	})
+
+	/*
+		   // TODO: Use goroutine to unlock the lock.  Or mock lock failure.
+		// Test case 4: Lock acquisition fails but keyDir exists - should return nil
+		t.Run("Lock fails but keyDir exists", func(t *testing.T) {
+			dir := filepath.Join(testBoxDir, "check_restore_lock_fail_keydir_exists")
+			defer os.RemoveAll(dir) //nolint: errcheck
+
+			// Create a box
+			box, err := CreateBox(dir, testPasscode)
+			assert.NoError(err)
+			assert.NotNil(box)
+			defer box.Close()
+
+			// Create oldDir
+			oldDir := filepath.Join(dir, oldPwDirName)
+			err = os.MkdirAll(oldDir, 0700)
+			assert.NoError(err)
+
+			// Lock the oldDir lockfile to prevent checkAndRestoreOldKeysDir from acquiring it
+			lockfile := filepath.Join(oldDir, lockFileName)
+			err = os.MkdirAll(filepath.Dir(lockfile), 0700)
+			assert.NoError(err)
+			lockedFile, err := os.OpenFile(lockfile, os.O_CREATE|os.O_RDWR, 0600)
+			assert.NoError(err)
+			defer lockedFile.Close()
+
+			// Acquire exclusive lock on the lockfile
+			box2 := &Box{
+				dir:      dir,
+				keyDir:   box.keyDir,
+				dirPerm:  0700,
+				filePerm: 0600,
+			}
+			lk, err := box2.lock(lockfile)
+			assert.NoError(err)
+			defer lk.unlock()
+
+			// Verify keyDir exists
+			_, err = os.Stat(box.keyDir)
+			assert.NoError(err)
+
+			// Call checkAndRestoreOldKeysDir - should return nil since keyDir exists
+			err = box.checkAndRestoreOldKeysDir()
+			assert.NoError(err)
+		})
+
+		// Test case 5: Lock acquisition fails and keyDir doesn't exist - should return error
+		t.Run("Lock fails and keyDir missing", func(t *testing.T) {
+			dir := filepath.Join(testBoxDir, "check_restore_lock_fail_no_keydir")
+			defer os.RemoveAll(dir) //nolint: errcheck
+
+			// Create a box
+			box, err := CreateBox(dir, testPasscode)
+			assert.NoError(err)
+			assert.NotNil(box)
+
+			// Move keyDir to oldDir
+			oldDir := filepath.Join(dir, oldPwDirName)
+			err = os.Rename(box.keyDir, oldDir)
+			assert.NoError(err)
+			box.Close()
+
+			// Lock the oldDir lockfile to prevent checkAndRestoreOldKeysDir from acquiring it
+			lockfile := filepath.Join(oldDir, lockFileName)
+			box2 := &Box{
+				dir:      dir,
+				keyDir:   filepath.Join(dir, keyDirName),
+				dirPerm:  0700,
+				filePerm: 0600,
+			}
+			lk, err := box2.lock(lockfile)
+			assert.NoError(err)
+			defer lk.unlock()
+
+			// Verify keyDir doesn't exist
+			_, err = os.Stat(box2.keyDir)
+			assert.True(os.IsNotExist(err))
+
+			// Call checkAndRestoreOldKeysDir - should return error since keyDir doesn't exist
+			err = box2.checkAndRestoreOldKeysDir()
+			assert.Error(err)
+			assert.Contains(err.Error(), "error checking keys directory")
+		})
+	*/
+	// Test case 6: Old directory disappears while waiting for lock - should return error
+	t.Run("Old directory disappears during lock acquisition", func(t *testing.T) {
+		dir := filepath.Join(testBoxDir, "check_restore_old_disappears")
+		defer os.RemoveAll(dir) //nolint: errcheck
+
+		// Create a box
+		box, err := CreateBox(dir, testPasscode)
+		assert.NoError(err)
+		assert.NotNil(box)
+
+		// Move keyDir to oldDir
+		oldDir := filepath.Join(dir, oldPwDirName)
+		err = os.Rename(box.keyDir, oldDir)
+		assert.NoError(err)
+		box.Close()
+
+		// Create a new box instance
+		box2 := &Box{
+			dir:      dir,
+			keyDir:   filepath.Join(dir, keyDirName),
+			dirPerm:  0700,
+			filePerm: 0600,
+		}
+
+		// Remove oldDir after box2 is created but before checkAndRestoreOldKeysDir is called
+		// This simulates the oldDir being removed by another process
+		err = os.RemoveAll(oldDir)
+		assert.NoError(err)
+
+		// Call checkAndRestoreOldKeysDir - should return error since oldDir doesn't exist
+		err = box2.checkAndRestoreOldKeysDir()
+		assert.Error(err)
+		assert.Contains(err.Error(), "does not contain a safedep Box")
 	})
 }
 
