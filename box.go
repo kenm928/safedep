@@ -298,7 +298,7 @@ func (b *Box) NewPass(newpasscode []byte) error {
 	b.primaryKey = newPrimaryKey
 	zeroOldKeys(oldDir)
 
-	return nil
+	return b.rotate()
 }
 
 // Code common to both CreateBox() and OpenBox()
@@ -509,7 +509,7 @@ func (b *Box) newKey(index uint8) (*keyData, error) {
 	}
 
 	key := &keyData{
-		alg: algAES256GCM,
+		alg: b.alg,
 		key: keydata,
 	}
 
@@ -525,7 +525,7 @@ func (b *Box) newKey(index uint8) (*keyData, error) {
 }
 
 func (b *Box) encryptKey(rawKey *keyData, encKey []byte) ([]byte, error) {
-	switch b.alg {
+	switch rawKey.alg {
 	case algAES256GCM:
 		return encryptKeyAES256GCM(rawKey, encKey)
 	default:
@@ -551,16 +551,13 @@ func encryptKeyAES256GCM(rawKey *keyData, encKey []byte) ([]byte, error) {
 	}
 
 	// Create key data structure
-	key := &keyData{
-		alg: rawKey.alg,
-		key: gcm.Seal(nil, nonce, rawKey.key, nil),
-	}
+	key := gcm.Seal(nil, nonce, rawKey.key, nil)
 
 	// Serialize key data
-	data := make([]byte, 1+len(key.key)+len(nonce))
-	data[0] = byte(key.alg)
+	data := make([]byte, 1+len(key)+len(nonce))
+	data[0] = byte(rawKey.alg)
 	copy(data[1:], nonce)
-	copy(data[1+len(nonce):], key.key)
+	copy(data[1+len(nonce):], key)
 
 	return data, nil
 }
@@ -584,12 +581,15 @@ func (b *Box) loadKeyFromPath(path string) (*keyData, error) {
 	}
 
 	algorithm := algorithm(data[0])
-	if algorithm >= invalidAlgorithm {
-		return nil, fmt.Errorf("unsupported algorithm: %d", algorithm)
+	switch algorithm {
+	case algAES256GCM:
+		return b.loadAES256Key(data[1:])
+	default:
+		return nil, fmt.Errorf("invalid algorithm")
 	}
+}
 
-	// TODO: Enable ability to use something other than AES256GCM for
-	// encrypting keys.
+func (b *Box) loadAES256Key(data []byte) (*keyData, error) {
 	block, err := aes.NewCipher(b.primaryKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cipher: %w", err)
@@ -601,12 +601,12 @@ func (b *Box) loadKeyFromPath(path string) (*keyData, error) {
 	}
 
 	nonceSize := gcm.NonceSize()
-	if len(data) < 1+nonceSize {
+	if len(data) < nonceSize {
 		return nil, fmt.Errorf("invalid key file format")
 	}
 
-	nonce := data[1 : 1+nonceSize]
-	encryptedKey := data[1+nonceSize:]
+	nonce := data[:nonceSize]
+	encryptedKey := data[nonceSize:]
 
 	key, err := gcm.Open(nil, nonce, encryptedKey, nil)
 	if err != nil {
@@ -614,7 +614,7 @@ func (b *Box) loadKeyFromPath(path string) (*keyData, error) {
 	}
 
 	retval := &keyData{
-		alg: algorithm,
+		alg: algAES256GCM,
 		key: key,
 	}
 

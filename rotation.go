@@ -11,13 +11,7 @@ import (
 
 // rotate generates a new encryption key and re-encrypts all data
 func (b *Box) rotate() error {
-	lk, err := b.lock(b.lockFile)
-	if err != nil {
-		return fmt.Errorf("key rotation currently in process; cannot start a new one")
-	}
-	defer lk.unlock()
-
-	// Stop any other updates that might be happening.
+	// Stop any other updates that might be happening in this process.
 	select {
 	case b.stopUpdateChan <- struct{}{}:
 	default:
@@ -27,7 +21,7 @@ func (b *Box) rotate() error {
 	newKeyIndex := b.currentKeyIndex + 1
 
 	newKeyFilePath := filepath.Join(b.keyDir, fmt.Sprintf("key%d", newKeyIndex))
-	_, err = os.Stat(newKeyFilePath)
+	_, err := os.Stat(newKeyFilePath)
 	if !os.IsNotExist(err) {
 		return fmt.Errorf("too many existing keys")
 	}
@@ -99,7 +93,7 @@ func (b *Box) updateFiles(calls int) {
 	}
 	// Don't defer the unlock until after knowing if recursive call will be made
 	if b.currentKeyIndex != newKeyIndex {
-		// A rotation happened while checking, can't delete old keyb.  Redo.
+		// A rotation happened while checking, can't delete old keys.  Redo.
 		lk.unlock()
 		b.updateFiles(calls + 1)
 		return
@@ -174,7 +168,7 @@ func (b *Box) reencryptFile(path string) {
 		return
 	}
 
-	data, err := b.decryptData(encryptedData)
+	data, err := b.Decrypt(encryptedData)
 	if err != nil {
 		// Failed to decrypt, so this data is uselesb.  Delete this file.
 		b.dbg("failed to decrypt %s: %s", path, err.Error())
@@ -183,7 +177,7 @@ func (b *Box) reencryptFile(path string) {
 	}
 
 	// Encrypt with new key
-	newEncryptedData, err := b.encryptData(data)
+	newEncryptedData, err := b.Encrypt(data)
 	if err != nil {
 		// failed to encrypt with new key, just return leaving file
 		// encrypted by old key

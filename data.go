@@ -37,7 +37,7 @@ func (b *Box) Save(path string, data []byte) error {
 	}
 
 	// Encrypt data
-	encryptedData, err := b.encryptData(data)
+	encryptedData, err := b.Encrypt(data)
 	if err != nil {
 		return fmt.Errorf("failed to encrypt data: %w", err)
 	}
@@ -69,7 +69,7 @@ func (b *Box) Load(path string) ([]byte, error) {
 	}
 
 	// Decrypt data
-	data, err := b.decryptData(encryptedData)
+	data, err := b.Decrypt(encryptedData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt data: %w", err)
 	}
@@ -105,8 +105,8 @@ func (b *Box) Delete(path string) error {
 	return os.Remove(fullPath)
 }
 
-// encryptData encrypts data using the current key
-func (b *Box) encryptData(data []byte) ([]byte, error) {
+// Encrypt encrypts data using the current key
+func (b *Box) Encrypt(data []byte) ([]byte, error) {
 	switch b.currentKey.alg {
 	case algAES256GCM:
 		return b.encryptAES256GCM(data)
@@ -142,8 +142,8 @@ func (b *Box) encryptAES256GCM(data []byte) ([]byte, error) {
 	return result, nil
 }
 
-// decryptData decrypts data using the appropriate key
-func (b *Box) decryptData(encryptedData []byte) ([]byte, error) {
+// Decrypt decrypts data using the appropriate key
+func (b *Box) Decrypt(encryptedData []byte) ([]byte, error) {
 	if len(encryptedData) < 1 {
 		return nil, fmt.Errorf("invalid encrypted data format")
 	}
@@ -161,6 +161,7 @@ func (b *Box) decryptData(encryptedData []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to load key %d: %w", keyIndex, err)
 		}
+		defer Wipe(key.key)
 	}
 
 	switch key.alg {

@@ -1,7 +1,7 @@
 
 
-Confirm algorithm switch cases are everywhere needed.
-
 Use Golang's Flock package.  Maybe.
 
-Update NewPass to do the rotate, and make rotate non-public.
+Make more unit tests.
+
+Write functional tests.

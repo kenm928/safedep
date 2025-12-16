@@ -148,7 +148,7 @@ func BenchmarkEncrypt(b *testing.B) {
 	data := []byte("secret data")
 	b.ResetTimer()
 	for b.Loop() {
-		_, err := box.encryptData(data)
+		_, err := box.Encrypt(data)
 		if err != nil {
 			fmt.Printf("failed to encrypt: %v\n", err)
 			return
@@ -166,7 +166,7 @@ func BenchmarkDecrypt(b *testing.B) {
 	}
 
 	data := []byte("secret data")
-	enc, err := box.encryptData(data)
+	enc, err := box.Encrypt(data)
 	if err != nil {
 		fmt.Printf("failed to encrypt: %v\n", err)
 		return
@@ -174,7 +174,7 @@ func BenchmarkDecrypt(b *testing.B) {
 
 	b.ResetTimer()
 	for b.Loop() {
-		newData, err := box.decryptData(enc)
+		newData, err := box.Decrypt(enc)
 		if err != nil || string(newData) != string(data) {
 			fmt.Printf("failed to decrypt: %v\n", err)
 			return
